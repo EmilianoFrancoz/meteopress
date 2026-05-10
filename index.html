@@ -1,0 +1,901 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>MeteoPress — Clima & Noticias</title>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,700;0,900;1,700&family=DM+Mono:wght@300;400;500&family=Libre+Baskerville:ital@1&display=swap" rel="stylesheet"/>
+<style>
+  :root {
+    --ink: #0d0d0d;
+    --paper: #f5f0e8;
+    --accent: #c8371a;
+    --muted: #7a7060;
+    --line: #2a2520;
+    --sky-day: linear-gradient(160deg, #1a3a6b 0%, #2e6fa3 50%, #f0a830 100%);
+    --sky-night: linear-gradient(160deg, #050a1a 0%, #0d1f3c 60%, #1a0a2e 100%);
+    --sky-rain: linear-gradient(160deg, #2c3e50 0%, #4a5568 60%, #718096 100%);
+  }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html { font-size: 16px; scroll-behavior: smooth; }
+
+  body {
+    background: var(--ink);
+    color: var(--paper);
+    font-family: 'DM Mono', monospace;
+    overflow-x: hidden;
+  }
+
+  /* ── NOISE OVERLAY ── */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+    pointer-events: none; z-index: 9999; opacity: 0.4;
+  }
+
+  /* ── HEADER ── */
+  header {
+    border-bottom: 3px double #3a3028;
+    padding: 1.2rem 2.5rem;
+    display: flex; align-items: center; justify-content: space-between;
+    position: sticky; top: 0; z-index: 100;
+    background: rgba(13,13,13,0.96);
+    backdrop-filter: blur(6px);
+  }
+  .logo {
+    font-family: 'Playfair Display', serif;
+    font-size: 2rem; font-weight: 900;
+    letter-spacing: -0.02em;
+    color: var(--paper);
+  }
+  .logo span { color: var(--accent); }
+  .tagline {
+    font-size: 0.65rem; letter-spacing: 0.25em;
+    text-transform: uppercase; color: var(--muted);
+  }
+  .live-clock {
+    font-size: 0.8rem; letter-spacing: 0.12em;
+    color: var(--accent); font-weight: 500;
+    text-align: right;
+  }
+  .live-dot {
+    display: inline-block; width: 7px; height: 7px;
+    background: var(--accent); border-radius: 50%;
+    margin-right: 6px;
+    animation: pulse 1.4s ease-in-out infinite;
+  }
+  @keyframes pulse {
+    0%,100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.3; transform: scale(0.7); }
+  }
+
+  /* ── HERO SECTION ── */
+  .hero {
+    display: grid; grid-template-columns: 1fr 1fr;
+    min-height: 92vh;
+  }
+
+  /* LEFT: Weather Panel */
+  .weather-panel {
+    position: relative; overflow: hidden;
+    display: flex; flex-direction: column;
+    justify-content: flex-end; padding: 3rem;
+    background: var(--sky-day);
+    transition: background 1.2s ease;
+  }
+  .weather-panel.night { background: var(--sky-night); }
+  .weather-panel.rain  { background: var(--sky-rain); }
+
+  .weather-city-input {
+    position: absolute; top: 2rem; left: 2rem; right: 2rem;
+    display: flex; gap: 0.5rem;
+  }
+  .weather-city-input input {
+    flex: 1; background: rgba(255,255,255,0.12);
+    border: 1px solid rgba(255,255,255,0.3);
+    color: #fff; font-family: 'DM Mono', monospace;
+    font-size: 0.82rem; padding: 0.55rem 0.9rem;
+    outline: none; backdrop-filter: blur(4px);
+    letter-spacing: 0.05em;
+    transition: border-color 0.2s;
+  }
+  .weather-city-input input::placeholder { color: rgba(255,255,255,0.45); }
+  .weather-city-input input:focus { border-color: rgba(255,255,255,0.7); }
+  .weather-city-input button {
+    background: rgba(255,255,255,0.18); border: 1px solid rgba(255,255,255,0.35);
+    color: #fff; cursor: pointer; padding: 0.55rem 1.1rem;
+    font-family: 'DM Mono', monospace; font-size: 0.78rem;
+    letter-spacing: 0.1em; text-transform: uppercase;
+    transition: background 0.2s;
+  }
+  .weather-city-input button:hover { background: rgba(255,255,255,0.3); }
+
+  /* Animated weather icon */
+  .weather-icon-wrap {
+    position: absolute; top: 50%; left: 50%;
+    transform: translate(-50%, -60%);
+    font-size: 7rem; line-height: 1;
+    filter: drop-shadow(0 8px 32px rgba(0,0,0,0.3));
+    animation: floatIcon 4s ease-in-out infinite;
+    user-select: none;
+  }
+  @keyframes floatIcon {
+    0%,100% { transform: translate(-50%,-60%) translateY(0); }
+    50% { transform: translate(-50%,-60%) translateY(-12px); }
+  }
+
+  /* Rain drops */
+  .rain-drops { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+  .drop {
+    position: absolute; width: 1.5px; background: rgba(174,214,241,0.5);
+    border-radius: 2px; animation: falling linear infinite;
+  }
+  @keyframes falling {
+    0% { transform: translateY(-20px); opacity: 0; }
+    10% { opacity: 1; }
+    100% { transform: translateY(110vh); opacity: 0; }
+  }
+
+  /* Stars for night */
+  .stars { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+  .star {
+    position: absolute; width: 2px; height: 2px;
+    background: #fff; border-radius: 50%;
+    animation: twinkle ease-in-out infinite;
+  }
+  @keyframes twinkle {
+    0%,100% { opacity: 0.2; } 50% { opacity: 1; }
+  }
+
+  .weather-data {
+    position: relative; z-index: 2;
+  }
+  .city-name {
+    font-family: 'Playfair Display', serif;
+    font-size: 1.1rem; font-weight: 700;
+    letter-spacing: 0.15em; text-transform: uppercase;
+    color: rgba(255,255,255,0.8); margin-bottom: 0.3rem;
+  }
+  .temp-display {
+    font-family: 'Playfair Display', serif;
+    font-size: 7rem; font-weight: 900;
+    line-height: 0.9; color: #fff;
+    text-shadow: 0 4px 24px rgba(0,0,0,0.25);
+    letter-spacing: -0.04em;
+  }
+  .temp-display sup { font-size: 2.5rem; vertical-align: super; }
+  .weather-desc {
+    font-size: 0.9rem; letter-spacing: 0.2em;
+    text-transform: uppercase; color: rgba(255,255,255,0.7);
+    margin-top: 0.6rem; margin-bottom: 1.5rem;
+  }
+  .weather-meta {
+    display: flex; gap: 2rem; flex-wrap: wrap;
+  }
+  .meta-item { text-align: center; }
+  .meta-label {
+    font-size: 0.6rem; letter-spacing: 0.18em;
+    text-transform: uppercase; color: rgba(255,255,255,0.5);
+  }
+  .meta-value {
+    font-size: 1rem; font-weight: 500;
+    color: rgba(255,255,255,0.9);
+  }
+
+  /* Animated clouds */
+  .clouds { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+  .cloud {
+    position: absolute; background: rgba(255,255,255,0.1);
+    border-radius: 50px; filter: blur(18px);
+    animation: driftCloud linear infinite;
+  }
+  @keyframes driftCloud {
+    0% { transform: translateX(-120%); }
+    100% { transform: translateX(120vw); }
+  }
+
+  /* RIGHT: News Panel */
+  .news-panel {
+    background: var(--ink);
+    border-left: 1px solid #2a2520;
+    display: flex; flex-direction: column;
+    overflow: hidden;
+  }
+  .news-header {
+    padding: 2rem 2.5rem 1rem;
+    border-bottom: 1px solid #2a2520;
+    display: flex; align-items: baseline; gap: 1rem;
+  }
+  .news-header h2 {
+    font-family: 'Playfair Display', serif;
+    font-size: 1.6rem; font-weight: 900;
+    color: var(--paper);
+  }
+  .news-count {
+    font-size: 0.65rem; letter-spacing: 0.2em;
+    text-transform: uppercase; color: var(--muted);
+  }
+  .category-tabs {
+    padding: 1rem 2.5rem;
+    display: flex; gap: 0.6rem; flex-wrap: wrap;
+    border-bottom: 1px solid #1e1a16;
+  }
+  .tab {
+    font-size: 0.65rem; letter-spacing: 0.15em;
+    text-transform: uppercase; padding: 0.35rem 0.8rem;
+    border: 1px solid #3a3028; color: var(--muted);
+    cursor: pointer; background: transparent;
+    font-family: 'DM Mono', monospace;
+    transition: all 0.2s;
+  }
+  .tab:hover, .tab.active {
+    border-color: var(--accent); color: var(--accent);
+    background: rgba(200,55,26,0.08);
+  }
+
+  .news-feed {
+    flex: 1; overflow-y: auto; padding: 1rem 2.5rem 2rem;
+    scrollbar-width: thin; scrollbar-color: #3a3028 transparent;
+  }
+  .news-feed::-webkit-scrollbar { width: 4px; }
+  .news-feed::-webkit-scrollbar-thumb { background: #3a3028; }
+
+  .news-card {
+    padding: 1.4rem 0;
+    border-bottom: 1px solid #1e1a16;
+    cursor: pointer;
+    transition: transform 0.2s;
+    animation: slideIn 0.5s ease both;
+  }
+  @keyframes slideIn {
+    from { opacity: 0; transform: translateX(20px); }
+    to   { opacity: 1; transform: translateX(0); }
+  }
+  .news-card:hover { transform: translateX(4px); }
+  .news-card:hover .card-title { color: var(--accent); }
+
+  .card-meta {
+    display: flex; gap: 0.8rem; align-items: center;
+    margin-bottom: 0.5rem;
+  }
+  .card-category {
+    font-size: 0.6rem; letter-spacing: 0.2em;
+    text-transform: uppercase; color: var(--accent);
+    font-weight: 500;
+  }
+  .card-date {
+    font-size: 0.6rem; color: var(--muted); letter-spacing: 0.05em;
+  }
+  .card-title {
+    font-family: 'Playfair Display', serif;
+    font-size: 1.05rem; font-weight: 700; line-height: 1.35;
+    color: var(--paper); transition: color 0.2s;
+    margin-bottom: 0.4rem;
+  }
+  .card-snippet {
+    font-size: 0.72rem; line-height: 1.7;
+    color: var(--muted); letter-spacing: 0.02em;
+  }
+
+  .news-skeleton {
+    padding: 1.4rem 0; border-bottom: 1px solid #1e1a16;
+  }
+  .skel {
+    background: linear-gradient(90deg, #1e1a16 25%, #2a2520 50%, #1e1a16 75%);
+    background-size: 200% 100%;
+    animation: shimmer 1.4s infinite;
+    border-radius: 2px; margin-bottom: 0.5rem;
+  }
+  @keyframes shimmer {
+    0% { background-position: 200% 0; }
+    100% { background-position: -200% 0; }
+  }
+
+  /* ── TICKER ── */
+  .ticker {
+    background: var(--accent);
+    padding: 0.55rem 0; overflow: hidden;
+    position: relative; border-top: 1px solid #8b2513;
+  }
+  .ticker-label {
+    position: absolute; left: 0; top: 0; bottom: 0; z-index: 2;
+    background: #8b2513;
+    padding: 0 1.2rem;
+    font-size: 0.65rem; letter-spacing: 0.2em;
+    text-transform: uppercase; font-weight: 500;
+    display: flex; align-items: center;
+  }
+  .ticker-track {
+    display: flex; gap: 0; animation: tickerScroll 40s linear infinite;
+    padding-left: 160px;
+  }
+  .ticker-track:hover { animation-play-state: paused; }
+  @keyframes tickerScroll {
+    0% { transform: translateX(0); }
+    100% { transform: translateX(-50%); }
+  }
+  .ticker-item {
+    white-space: nowrap; padding: 0 2.5rem;
+    font-size: 0.75rem; letter-spacing: 0.08em;
+    color: rgba(255,255,255,0.9);
+  }
+  .ticker-item::before {
+    content: '◆'; margin-right: 1rem; font-size: 0.5rem;
+    opacity: 0.6;
+  }
+
+  /* ── STATS STRIP ── */
+  .stats-strip {
+    display: grid; grid-template-columns: repeat(4, 1fr);
+    border-top: 3px double #3a3028;
+    background: #0a0906;
+  }
+  .stat-block {
+    padding: 2rem 2rem;
+    border-right: 1px solid #1e1a16;
+    position: relative; overflow: hidden;
+  }
+  .stat-block:last-child { border-right: none; }
+  .stat-block::before {
+    content: attr(data-num);
+    position: absolute; right: -0.2rem; bottom: -0.5rem;
+    font-family: 'Playfair Display', serif; font-size: 5rem;
+    font-weight: 900; color: rgba(255,255,255,0.03);
+    pointer-events: none; line-height: 1;
+  }
+  .stat-label {
+    font-size: 0.6rem; letter-spacing: 0.25em;
+    text-transform: uppercase; color: var(--muted); margin-bottom: 0.6rem;
+  }
+  .stat-value {
+    font-family: 'Playfair Display', serif;
+    font-size: 2.2rem; font-weight: 900;
+    color: var(--paper); line-height: 1;
+  }
+  .stat-change {
+    font-size: 0.7rem; margin-top: 0.35rem;
+    letter-spacing: 0.05em;
+  }
+  .up { color: #4ade80; } .down { color: var(--accent); }
+
+  /* ── FORECAST ROW ── */
+  .forecast-section {
+    padding: 3rem 2.5rem;
+    border-top: 1px solid #1e1a16;
+  }
+  .section-eyebrow {
+    font-size: 0.6rem; letter-spacing: 0.3em;
+    text-transform: uppercase; color: var(--accent);
+    margin-bottom: 0.5rem;
+  }
+  .section-title {
+    font-family: 'Playfair Display', serif;
+    font-size: 2rem; font-weight: 900;
+    color: var(--paper); margin-bottom: 2rem;
+  }
+  .forecast-grid {
+    display: grid; grid-template-columns: repeat(7, 1fr); gap: 0.5rem;
+  }
+  .forecast-day {
+    background: #131008; border: 1px solid #1e1a16;
+    padding: 1.2rem 0.6rem; text-align: center;
+    transition: all 0.2s; cursor: default;
+  }
+  .forecast-day:hover {
+    background: #1e1a16; border-color: var(--accent);
+    transform: translateY(-4px);
+  }
+  .f-day { font-size: 0.62rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+  .f-icon { font-size: 1.8rem; margin: 0.5rem 0; }
+  .f-temp { font-family: 'Playfair Display', serif; font-size: 1.1rem; font-weight: 700; color: var(--paper); }
+  .f-low { font-size: 0.7rem; color: var(--muted); }
+
+  /* ── NEWSLETTER ── */
+  .newsletter {
+    padding: 4rem 2.5rem;
+    background: #050503;
+    border-top: 3px double #2a2520;
+    text-align: center;
+  }
+  .newsletter h3 {
+    font-family: 'Playfair Display', serif;
+    font-size: 2.4rem; font-weight: 900;
+    color: var(--paper); margin-bottom: 0.5rem;
+  }
+  .newsletter p {
+    font-size: 0.8rem; color: var(--muted);
+    letter-spacing: 0.05em; margin-bottom: 2rem; line-height: 1.7;
+  }
+  .nl-form {
+    display: flex; max-width: 480px; margin: 0 auto; gap: 0;
+  }
+  .nl-form input {
+    flex: 1; background: #0d0d0d; border: 1px solid #3a3028;
+    border-right: none; color: var(--paper);
+    font-family: 'DM Mono', monospace; font-size: 0.82rem;
+    padding: 0.8rem 1.2rem; outline: none;
+    letter-spacing: 0.05em;
+    transition: border-color 0.2s;
+  }
+  .nl-form input:focus { border-color: var(--accent); }
+  .nl-form button {
+    background: var(--accent); border: 1px solid var(--accent);
+    color: #fff; cursor: pointer; padding: 0.8rem 1.8rem;
+    font-family: 'DM Mono', monospace; font-size: 0.75rem;
+    letter-spacing: 0.15em; text-transform: uppercase;
+    transition: background 0.2s; white-space: nowrap;
+  }
+  .nl-form button:hover { background: #a02d14; }
+  .nl-success {
+    color: #4ade80; font-size: 0.8rem; letter-spacing: 0.1em;
+    display: none; margin-top: 1rem;
+  }
+
+  /* ── FOOTER ── */
+  footer {
+    padding: 1.5rem 2.5rem;
+    border-top: 1px solid #1e1a16;
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 0.65rem; color: var(--muted); letter-spacing: 0.1em;
+  }
+  .footer-brand {
+    font-family: 'Playfair Display', serif; font-size: 1rem; font-weight: 900;
+    color: var(--paper);
+  }
+  .footer-brand span { color: var(--accent); }
+
+  /* ── MODAL ── */
+  .modal-overlay {
+    position: fixed; inset: 0; z-index: 200;
+    background: rgba(5,5,3,0.85); backdrop-filter: blur(6px);
+    display: none; align-items: center; justify-content: center;
+    padding: 2rem;
+  }
+  .modal-overlay.open { display: flex; }
+  .modal {
+    background: #0d0b08; border: 1px solid #3a3028;
+    max-width: 600px; width: 100%; padding: 2.5rem;
+    position: relative;
+    animation: modalIn 0.3s ease;
+  }
+  @keyframes modalIn {
+    from { opacity: 0; transform: scale(0.95) translateY(20px); }
+    to { opacity: 1; transform: scale(1) translateY(0); }
+  }
+  .modal-close {
+    position: absolute; top: 1rem; right: 1rem;
+    background: none; border: none; color: var(--muted);
+    cursor: pointer; font-size: 1.4rem; line-height: 1;
+    transition: color 0.2s;
+  }
+  .modal-close:hover { color: var(--paper); }
+  .modal-category {
+    font-size: 0.62rem; letter-spacing: 0.25em; text-transform: uppercase;
+    color: var(--accent); margin-bottom: 0.7rem;
+  }
+  .modal-title {
+    font-family: 'Playfair Display', serif;
+    font-size: 1.7rem; font-weight: 700; line-height: 1.3;
+    color: var(--paper); margin-bottom: 1rem;
+  }
+  .modal-body {
+    font-size: 0.82rem; line-height: 1.9; color: var(--muted);
+    border-top: 1px solid #2a2520; padding-top: 1rem;
+  }
+
+  /* ── RESPONSIVE ── */
+  @media (max-width: 900px) {
+    .hero { grid-template-columns: 1fr; }
+    .weather-panel { min-height: 60vw; }
+    .stats-strip { grid-template-columns: repeat(2, 1fr); }
+    .forecast-grid { grid-template-columns: repeat(4, 1fr); }
+  }
+  @media (max-width: 580px) {
+    header { padding: 1rem 1.2rem; }
+    .logo { font-size: 1.5rem; }
+    .stats-strip { grid-template-columns: 1fr 1fr; }
+    .forecast-grid { grid-template-columns: repeat(3, 1fr); }
+    .nl-form { flex-direction: column; }
+    .nl-form input { border-right: 1px solid #3a3028; border-bottom: none; }
+  }
+</style>
+</head>
+<body>
+
+<!-- HEADER -->
+<header>
+  <div>
+    <div class="logo">Meteo<span>Press</span></div>
+    <div class="tagline">Clima · Noticias · Actualidad</div>
+  </div>
+  <div class="live-clock">
+    <div><span class="live-dot"></span><span id="clock"></span></div>
+    <div style="font-size:0.65rem;color:var(--muted);letter-spacing:0.15em;margin-top:2px;" id="date-display"></div>
+  </div>
+</header>
+
+<!-- HERO -->
+<section class="hero">
+
+  <!-- WEATHER PANEL -->
+  <div class="weather-panel" id="weatherPanel">
+    <div class="clouds" id="cloudsWrap"></div>
+    <div class="rain-drops" id="rainWrap" style="display:none"></div>
+    <div class="stars" id="starsWrap" style="display:none"></div>
+
+    <div class="weather-city-input">
+      <input type="text" id="cityInput" placeholder="Escribe una ciudad…" value="Madrid"/>
+      <button onclick="loadWeather()">Buscar</button>
+    </div>
+
+    <div class="weather-icon-wrap" id="weatherIcon">⛅</div>
+
+    <div class="weather-data">
+      <div class="city-name" id="cityName">Madrid, ES</div>
+      <div class="temp-display" id="tempDisplay">--<sup>°C</sup></div>
+      <div class="weather-desc" id="weatherDesc">Cargando…</div>
+      <div class="weather-meta">
+        <div class="meta-item">
+          <div class="meta-label">Humedad</div>
+          <div class="meta-value" id="metaHum">--%</div>
+        </div>
+        <div class="meta-item">
+          <div class="meta-label">Viento</div>
+          <div class="meta-value" id="metaWind">-- km/h</div>
+        </div>
+        <div class="meta-item">
+          <div class="meta-label">Sensación</div>
+          <div class="meta-value" id="metaFeels">--°</div>
+        </div>
+        <div class="meta-item">
+          <div class="meta-label">UV</div>
+          <div class="meta-value" id="metaUV">--</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- NEWS PANEL -->
+  <div class="news-panel">
+    <div class="news-header">
+      <h2>Últimas Noticias</h2>
+      <span class="news-count" id="newsCount">Cargando…</span>
+    </div>
+    <div class="category-tabs" id="categoryTabs">
+      <button class="tab active" data-cat="all">Todas</button>
+      <button class="tab" data-cat="mundo">Mundo</button>
+      <button class="tab" data-cat="tecnologia">Tecnología</button>
+      <button class="tab" data-cat="ciencia">Ciencia</button>
+      <button class="tab" data-cat="cultura">Cultura</button>
+      <button class="tab" data-cat="economia">Economía</button>
+    </div>
+    <div class="news-feed" id="newsFeed">
+      <!-- Skeletons -->
+      <div class="news-skeleton"><div class="skel" style="height:10px;width:40%;"></div><div class="skel" style="height:18px;width:90%;margin-top:8px;"></div><div class="skel" style="height:10px;width:75%;margin-top:6px;"></div></div>
+      <div class="news-skeleton"><div class="skel" style="height:10px;width:30%;"></div><div class="skel" style="height:18px;width:85%;margin-top:8px;"></div><div class="skel" style="height:10px;width:60%;margin-top:6px;"></div></div>
+      <div class="news-skeleton"><div class="skel" style="height:10px;width:35%;"></div><div class="skel" style="height:18px;width:92%;margin-top:8px;"></div><div class="skel" style="height:10px;width:70%;margin-top:6px;"></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- TICKER -->
+<div class="ticker">
+  <div class="ticker-label">En Directo</div>
+  <div class="ticker-track" id="tickerTrack"></div>
+</div>
+
+<!-- STATS STRIP -->
+<div class="stats-strip">
+  <div class="stat-block" data-num="01">
+    <div class="stat-label">Temperatura máxima hoy</div>
+    <div class="stat-value" id="statMax">--°</div>
+    <div class="stat-change up" id="statMaxChg">↑</div>
+  </div>
+  <div class="stat-block" data-num="02">
+    <div class="stat-label">Precipitación prevista</div>
+    <div class="stat-value" id="statRain">--%</div>
+    <div class="stat-change" style="color:var(--muted)">Probabilidad</div>
+  </div>
+  <div class="stat-block" data-num="03">
+    <div class="stat-label">Artículos publicados hoy</div>
+    <div class="stat-value" id="statArticles">--</div>
+    <div class="stat-change up">↑ Actualización</div>
+  </div>
+  <div class="stat-block" data-num="04">
+    <div class="stat-label">Ciudades monitoreadas</div>
+    <div class="stat-value">3,241</div>
+    <div class="stat-change up">↑ Global</div>
+  </div>
+</div>
+
+<!-- FORECAST -->
+<section class="forecast-section">
+  <div class="section-eyebrow">Pronóstico extendido</div>
+  <div class="section-title">Los próximos 7 días</div>
+  <div class="forecast-grid" id="forecastGrid">
+    <!-- populated by JS -->
+  </div>
+</section>
+
+<!-- NEWSLETTER -->
+<section class="newsletter">
+  <h3>Sin ruido, solo señal.</h3>
+  <p>Recibe el resumen diario de clima y noticias directamente en tu correo.<br>Sin spam. Sin distracciones.</p>
+  <div class="nl-form">
+    <input type="email" id="nlEmail" placeholder="tu@email.com"/>
+    <button onclick="subscribeNL()">Suscribirse</button>
+  </div>
+  <div class="nl-success" id="nlSuccess">✓ &nbsp;¡Suscripción confirmada! Revisa tu bandeja.</div>
+</section>
+
+<!-- FOOTER -->
+<footer>
+  <div class="footer-brand">Meteo<span>Press</span></div>
+  <div>© 2026 — Datos simulados con fines demostrativos</div>
+  <div>ES · EN · FR</div>
+</footer>
+
+<!-- MODAL -->
+<div class="modal-overlay" id="modalOverlay" onclick="closeModal(event)">
+  <div class="modal">
+    <button class="modal-close" onclick="document.getElementById('modalOverlay').classList.remove('open')">✕</button>
+    <div class="modal-category" id="modalCategory"></div>
+    <div class="modal-title" id="modalTitle"></div>
+    <div class="modal-body" id="modalBody"></div>
+  </div>
+</div>
+
+<script>
+/* ══════════════════════════════════════
+   CLOCK
+══════════════════════════════════════ */
+function updateClock() {
+  const now = new Date();
+  document.getElementById('clock').textContent =
+    now.toLocaleTimeString('es-ES', {hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  document.getElementById('date-display').textContent =
+    now.toLocaleDateString('es-ES', {weekday:'long',day:'numeric',month:'long',year:'numeric'});
+}
+setInterval(updateClock, 1000); updateClock();
+
+/* ══════════════════════════════════════
+   SIMULATED WEATHER DATA
+══════════════════════════════════════ */
+const weatherDB = {
+  madrid:     { city:'Madrid, ES',   temp:22, feels:20, hum:48, wind:18, uv:6,  desc:'Parcialmente nublado', icon:'⛅', type:'cloud' },
+  barcelona:  { city:'Barcelona, ES',temp:26, feels:25, hum:62, wind:12, uv:7,  desc:'Soleado y cálido',    icon:'☀️', type:'day' },
+  paris:      { city:'París, FR',    temp:17, feels:15, hum:71, wind:22, uv:3,  desc:'Lluvia ligera',       icon:'🌧️', type:'rain' },
+  london:     { city:'Londres, GB',  temp:14, feels:12, hum:80, wind:28, uv:2,  desc:'Nublado y ventoso',   icon:'🌦️', type:'cloud' },
+  miami:      { city:'Miami, US',    temp:31, feels:34, hum:78, wind:15, uv:9,  desc:'Despejado y húmedo',  icon:'🌤️', type:'day' },
+  tokio:      { city:'Tokio, JP',    temp:19, feels:18, hum:65, wind:10, uv:4,  desc:'Cielo despejado',     icon:'🌞', type:'day' },
+  tokyo:      { city:'Tokio, JP',    temp:19, feels:18, hum:65, wind:10, uv:4,  desc:'Cielo despejado',     icon:'🌞', type:'day' },
+  'new york': { city:'Nueva York, US',temp:18,feels:16,hum:55, wind:20, uv:5,  desc:'Vientos moderados',   icon:'🌬️', type:'cloud' },
+  berlín:     { city:'Berlín, DE',   temp:13, feels:11, hum:72, wind:25, uv:2,  desc:'Lluvias intermitentes',icon:'🌧️',type:'rain' },
+  berlin:     { city:'Berlín, DE',   temp:13, feels:11, hum:72, wind:25, uv:2,  desc:'Lluvias intermitentes',icon:'🌧️',type:'rain' },
+  roma:       { city:'Roma, IT',     temp:24, feels:23, hum:50, wind:14, uv:8,  desc:'Soleado y agradable', icon:'☀️', type:'day' },
+  rome:       { city:'Roma, IT',     temp:24, feels:23, hum:50, wind:14, uv:8,  desc:'Soleado y agradable', icon:'☀️', type:'day' },
+  lima:       { city:'Lima, PE',     temp:20, feels:19, hum:82, wind:10, uv:5,  desc:'Niebla costera',      icon:'🌫️', type:'cloud' },
+  bogotá:     { city:'Bogotá, CO',   temp:15, feels:13, hum:75, wind:8,  uv:10, desc:'Aguacero tropical',   icon:'⛈️', type:'rain' },
+  bogota:     { city:'Bogotá, CO',   temp:15, feels:13, hum:75, wind:8,  uv:10, desc:'Aguacero tropical',   icon:'⛈️', type:'rain' },
+  cdmx:       { city:'Ciudad de México, MX',temp:23,feels:22,hum:58,wind:12,uv:7,desc:'Parcialmente nublado',icon:'⛅',type:'cloud' },
+  'ciudad de mexico':{ city:'Ciudad de México, MX',temp:23,feels:22,hum:58,wind:12,uv:7,desc:'Parcialmente nublado',icon:'⛅',type:'cloud' },
+  dubai:      { city:'Dubái, AE',    temp:38, feels:41, hum:35, wind:18, uv:11, desc:'Sol intenso',         icon:'🔆', type:'day' },
+  sidney:     { city:'Sídney, AU',   temp:21, feels:19, hum:60, wind:20, uv:6,  desc:'Viento sur, despejado',icon:'🌤️',type:'day' },
+  sydney:     { city:'Sídney, AU',   temp:21, feels:19, hum:60, wind:20, uv:6,  desc:'Viento sur, despejado',icon:'🌤️',type:'day' },
+};
+
+const forecastIcons = ['☀️','🌤️','⛅','🌥️','🌦️','🌧️','⛈️'];
+const days = ['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'];
+
+function getWeatherData(city) {
+  const key = city.toLowerCase().trim();
+  return weatherDB[key] || null;
+}
+
+function loadWeather() {
+  const input = document.getElementById('cityInput').value;
+  const data = getWeatherData(input);
+
+  const panel = document.getElementById('weatherPanel');
+  const icon  = document.getElementById('weatherIcon');
+
+  if (!data) {
+    // Randomize a bit for unknown cities
+    const rand = { city: input+', --', temp: Math.round(Math.random()*25+5), feels: 0, hum: Math.round(Math.random()*60+30), wind: Math.round(Math.random()*30+5), uv: Math.round(Math.random()*8+1), desc:'Datos no disponibles', icon:'🌍', type:'cloud' };
+    rand.feels = rand.temp - 2;
+    renderWeather(rand, panel, icon);
+    return;
+  }
+  renderWeather(data, panel, icon);
+}
+
+function renderWeather(d, panel, icon) {
+  panel.className = 'weather-panel';
+  document.getElementById('rainWrap').style.display = 'none';
+  document.getElementById('starsWrap').style.display = 'none';
+
+  const hr = new Date().getHours();
+  const isNight = hr < 6 || hr >= 20;
+
+  if (d.type === 'rain') { panel.classList.add('rain'); spawnRain(); }
+  else if (isNight) { panel.classList.add('night'); spawnStars(); }
+
+  icon.textContent = d.icon;
+  document.getElementById('cityName').textContent    = d.city;
+  document.getElementById('tempDisplay').innerHTML   = d.temp + '<sup>°C</sup>';
+  document.getElementById('weatherDesc').textContent = d.desc;
+  document.getElementById('metaHum').textContent     = d.hum + '%';
+  document.getElementById('metaWind').textContent    = d.wind + ' km/h';
+  document.getElementById('metaFeels').textContent   = d.feels + '°';
+  document.getElementById('metaUV').textContent      = d.uv;
+
+  // Stats
+  document.getElementById('statMax').textContent  = (d.temp + 3) + '°';
+  document.getElementById('statRain').textContent = (d.type === 'rain' ? '82' : d.hum > 70 ? '45' : '12') + '%';
+
+  renderForecast(d);
+}
+
+function renderForecast(base) {
+  const grid = document.getElementById('forecastGrid');
+  const today = new Date().getDay();
+  grid.innerHTML = '';
+  for (let i=0; i<7; i++) {
+    const d = document.createElement('div');
+    d.className = 'forecast-day';
+    const variation = Math.round((Math.random()-0.5)*8);
+    const t = base.temp + variation;
+    const ic = forecastIcons[Math.floor(Math.random()*forecastIcons.length)];
+    d.innerHTML = `<div class="f-day">${days[(today+i)%7]}</div><div class="f-icon">${ic}</div><div class="f-temp">${t}°</div><div class="f-low">${t-5}°</div>`;
+    grid.appendChild(d);
+  }
+}
+
+/* ── Clouds ── */
+function spawnClouds() {
+  const wrap = document.getElementById('cloudsWrap'); wrap.innerHTML = '';
+  for(let i=0;i<4;i++){
+    const c=document.createElement('div'); c.className='cloud';
+    const w=Math.random()*200+120, h=w*0.45;
+    c.style.cssText=`width:${w}px;height:${h}px;top:${Math.random()*60+5}%;opacity:${Math.random()*0.15+0.05};animation-duration:${Math.random()*40+30}s;animation-delay:-${Math.random()*40}s`;
+    wrap.appendChild(c);
+  }
+}
+
+/* ── Rain ── */
+function spawnRain() {
+  const wrap = document.getElementById('rainWrap');
+  wrap.style.display='block'; wrap.innerHTML='';
+  for(let i=0;i<60;i++){
+    const d=document.createElement('div'); d.className='drop';
+    const h=Math.random()*60+20;
+    d.style.cssText=`left:${Math.random()*100}%;height:${h}px;animation-duration:${Math.random()*0.8+0.6}s;animation-delay:-${Math.random()*2}s`;
+    wrap.appendChild(d);
+  }
+}
+
+/* ── Stars ── */
+function spawnStars() {
+  const wrap = document.getElementById('starsWrap');
+  wrap.style.display='block'; wrap.innerHTML='';
+  for(let i=0;i<60;i++){
+    const s=document.createElement('div'); s.className='star';
+    s.style.cssText=`left:${Math.random()*100}%;top:${Math.random()*100}%;animation-duration:${Math.random()*3+1.5}s;animation-delay:-${Math.random()*3}s`;
+    wrap.appendChild(s);
+  }
+}
+
+/* Enter key on city input */
+document.getElementById('cityInput').addEventListener('keydown', e => { if(e.key==='Enter') loadWeather(); });
+
+/* ══════════════════════════════════════
+   SIMULATED NEWS DATA
+══════════════════════════════════════ */
+const allNews = [
+  { cat:'mundo',      title:'Cumbre climática en Ginebra: 140 países firman acuerdo histórico',                    snippet:'Los representantes acordaron reducir emisiones un 55% antes de 2035, un avance sin precedentes.',      body:'La cumbre reunió a representantes de más de 140 naciones durante tres días de intensas negociaciones. El acuerdo final establece metas vinculantes de reducción de carbono y crea un fondo de 200 mil millones de dólares para ayudar a países en desarrollo a implementar energías limpias. Es considerado el pacto climático más ambicioso desde París 2015.',      date:'Hace 2 horas' },
+  { cat:'tecnologia', title:'IA generativa supera a radiólogos en detección temprana de cáncer de pulmón',         snippet:'Un estudio con 50,000 pacientes muestra una precisión del 97% contra el 89% promedio humano.',             body:'Investigadores del MIT y Stanford publicaron los resultados de un estudio de tres años que confirma la superioridad de su modelo de visión artificial. El sistema analiza tomografías en milisegundos y ha sido aprobado por la FDA para uso clínico asistido.',  date:'Hace 4 horas' },
+  { cat:'ciencia',    title:'Descubren agua líquida a 15 km de profundidad en Marte mediante radar orbital',        snippet:'La sonda MAVEN detectó señales inequívocas de un lago subterráneo que podría albergar microbios.',        body:'Un equipo de astrónomos europeos analizó datos de la misión MAVEN recopilados durante dos años. Las reflexiones de radar son consistentes con agua salina líquida, similar a los lagos subglaciares antárticos. El hallazgo reactiva el debate sobre la posibilidad de vida microbiana marciana.',  date:'Hace 5 horas' },
+  { cat:'economia',   title:'El precio del cobre alcanza máximos de cuatro años impulsado por la demanda de EVs',  snippet:'El metal rojo cotiza a $4.85/lb, reflejo del boom de la electromovilidad global.',                      body:'La demanda de cobre para baterías, motores y cableado de vehículos eléctricos creció un 34% interanual. Analistas de Goldman Sachs proyectan que el precio alcanzará los $6/lb para 2027 si la transición energética mantiene el ritmo actual.',  date:'Hace 6 horas' },
+  { cat:'cultura',    title:'El Museo del Prado inaugura la mayor exposición de Sorolla de la historia',            snippet:'240 obras, muchas inéditas, reconstruyen el universo luminoso del pintor valenciano.',                   body:'La muestra retrospectiva cubre desde sus primeras acuarelas académicas hasta sus grandes murales. Piezas prestadas por colecciones privadas japonesas y americanas nunca habían sido exhibidas en Europa. La exposición estará abierta hasta noviembre.',  date:'Hace 7 horas' },
+  { cat:'mundo',      title:'Elecciones en Brasil: segunda vuelta se definirá por margen inferior al 2%',          snippet:'Con el 98% de actas escrutadas, la diferencia entre candidatos es de apenas 1.3 puntos.',               body:'La jornada electoral transcurrió con normalidad salvo incidentes menores en tres estados del norte. Los observadores internacionales de la OEA calificaron el proceso como transparente y ordenado. El Tribunal Superior Electoral prevé resultados definitivos antes de medianoche.',  date:'Hace 9 horas' },
+  { cat:'tecnologia', title:'Apple lanza Vision Pro 2 con autonomía extendida y precio 40% menor',                 snippet:'El nuevo casco de realidad mixta pesa 180g menos y ofrece 4 horas de batería continua.',                body:'El anuncio durante la WWDC sorprendió al mercado. El precio de entrada baja a $2,499, acercando la tecnología a un público más amplio. La nueva plataforma visionOS 3 incorpora modelos de IA local que no requieren conexión a internet.',  date:'Hace 10 horas' },
+  { cat:'ciencia',    title:'Logran síntesis de un antibiótico completamente nuevo activo contra bacterias XDR',   snippet:'El compuesto elimina in vitro el 99.9% de cepas resistentes a todos los tratamientos actuales.',         body:'El equipo de la Universidad de Illinois tardó 8 años en diseñar computacionalmente y sintetizar la molécula. Los ensayos en ratones muestran toxicidad mínima. Se espera iniciar la fase I de ensayos clínicos en humanos durante el primer semestre del próximo año.',  date:'Hace 12 horas' },
+  { cat:'economia',   title:'Fed mantiene tasas pero señala dos recortes posibles en el segundo semestre',         snippet:'Jerome Powell confirmó que la inflación avanza hacia el objetivo del 2% de forma sostenida.',             body:'En su rueda de prensa tras la reunión del FOMC, Powell subrayó la resiliencia del mercado laboral. Los futuros del mercado ahora descuentan una probabilidad del 68% para un primer recorte en septiembre. El dólar retrocedió levemente ante el tono dovish del comunicado.',  date:'Hace 14 horas' },
+  { cat:'cultura',    title:'Booker Prize 2026: la novela de Chimamanda Ngozi Adichie gana entre aclamación',      snippet:'Su obra explora el duelo y la memoria a través de tres generaciones de una familia nigeriana.',           body:'El jurado destacó la precisión del lenguaje y la audacia estructural de la novela. En su discurso de aceptación, Adichie habló sobre la importancia de las voces africanas en la literatura mundial. Es su tercer reconocimiento internacional en menos de una década.',  date:'Hace 16 horas' },
+  { cat:'mundo',      title:'Terremoto de 6.4 sacude el sur de Turquía; no hay víctimas graves reportadas',        snippet:'El sismo fue sentido en cuatro provincias; equipos de rescate activaron protocolos preventivos.',        body:'El epicentro se localizó a 45 km al suroeste de Adana, a 8 km de profundidad. El AFAD confirmó que 12 edificios sufrieron daños menores. Las autoridades declararon alerta preventiva en zonas costeras ante la posibilidad de una réplica.',  date:'Hace 18 horas' },
+  { cat:'tecnologia', title:'OpenAI anuncia ChatGPT for Science: modelos especializados por disciplina académica', snippet:'La plataforma incluirá agentes entrenados en más de 200 millones de papers científicos.',                body:'El programa piloto comenzará con biología molecular, física de partículas y ciencias del clima. Las universidades podrán acceder gratuitamente mediante convenios institucionales. OpenAI afirma que los modelos han superado benchmarks de doctorado en las tres disciplinas iniciales.',  date:'Hace 20 horas' },
+];
+
+let currentCat = 'all';
+
+function renderNews(cat) {
+  const feed = document.getElementById('newsFeed');
+  const filtered = cat === 'all' ? allNews : allNews.filter(n => n.cat === cat);
+  document.getElementById('newsCount').textContent = filtered.length + ' artículos';
+  document.getElementById('statArticles').textContent = allNews.length;
+  feed.innerHTML = '';
+  filtered.forEach((n, i) => {
+    const card = document.createElement('div');
+    card.className = 'news-card';
+    card.style.animationDelay = (i * 0.07) + 's';
+    card.innerHTML = `
+      <div class="card-meta">
+        <span class="card-category">${n.cat.charAt(0).toUpperCase()+n.cat.slice(1)}</span>
+        <span class="card-date">${n.date}</span>
+      </div>
+      <div class="card-title">${n.title}</div>
+      <div class="card-snippet">${n.snippet}</div>
+    `;
+    card.addEventListener('click', () => openModal(n));
+    feed.appendChild(card);
+  });
+}
+
+/* Category tabs */
+document.getElementById('categoryTabs').addEventListener('click', e => {
+  if(!e.target.classList.contains('tab')) return;
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  e.target.classList.add('active');
+  currentCat = e.target.dataset.cat;
+  renderNews(currentCat);
+});
+
+/* ══════════════════════════════════════
+   MODAL
+══════════════════════════════════════ */
+function openModal(n) {
+  document.getElementById('modalCategory').textContent = n.cat.charAt(0).toUpperCase()+n.cat.slice(1)+' · '+n.date;
+  document.getElementById('modalTitle').textContent = n.title;
+  document.getElementById('modalBody').textContent = n.body;
+  document.getElementById('modalOverlay').classList.add('open');
+}
+function closeModal(e) {
+  if(e.target.id === 'modalOverlay') document.getElementById('modalOverlay').classList.remove('open');
+}
+document.addEventListener('keydown', e => { if(e.key==='Escape') document.getElementById('modalOverlay').classList.remove('open'); });
+
+/* ══════════════════════════════════════
+   TICKER
+══════════════════════════════════════ */
+const tickerItems = [
+  'Nuevo récord de temperatura en el Mediterráneo: 43°C en Sicilia',
+  'La OMS declara el fin de la emergencia sanitaria por la variante Delta-X',
+  'Bitcoin supera los $98,000 tras ETF de BlackRock bate récord de volumen',
+  'Primer cohete privado lunar aluniza con éxito en la cuenca de Aitken',
+  'La Selección Española lidera el Grupo A con pleno de victorias',
+  'Apple supera el billón de dispositivos activos por primera vez en su historia',
+  'Alemania anuncia cierre definitivo de sus últimas centrales de carbón',
+  'Tifón Meiling se aproxima a Filipinas con vientos de 185 km/h',
+  'Récord de turistas en los Alpes: gestión del over-tourism en debate',
+  'Nuevo telescopio sudafricano detecta 400 galaxias desconocidas en una semana',
+];
+const track = document.getElementById('tickerTrack');
+[...tickerItems,...tickerItems].forEach(t => {
+  const span = document.createElement('span');
+  span.className = 'ticker-item'; span.textContent = t;
+  track.appendChild(span);
+});
+
+/* ══════════════════════════════════════
+   NEWSLETTER
+══════════════════════════════════════ */
+function subscribeNL() {
+  const email = document.getElementById('nlEmail').value;
+  const re = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  if(!re.test(email)) { document.getElementById('nlEmail').style.borderColor='var(--accent)'; return; }
+  document.getElementById('nlEmail').style.borderColor='';
+  document.querySelector('.nl-form').style.display = 'none';
+  document.getElementById('nlSuccess').style.display = 'block';
+}
+document.getElementById('nlEmail').addEventListener('keydown', e => { if(e.key==='Enter') subscribeNL(); });
+
+/* ══════════════════════════════════════
+   INIT
+══════════════════════════════════════ */
+spawnClouds();
+loadWeather();
+renderNews('all');
+</script>
+</body>
+</html>
